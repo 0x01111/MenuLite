@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate shell scripts
+        run: |
+          bash -n test.sh
+          bash -n build.sh
+          bash -n package.sh
+
+      - name: Run unit tests
+        run: |
+          chmod +x test.sh build.sh package.sh
+          ./test.sh
+
+      - name: Build universal MenuLite.app
+        run: |
+          ./build.sh
+          plutil -lint build/MenuLite.app/Contents/Info.plist
+          file build/MenuLite.app/Contents/MacOS/MenuLite
