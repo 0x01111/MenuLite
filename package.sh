@@ -19,3 +19,8 @@ LC_ALL=C shasum -a 256 "$name.dmg" "$name.zip" > "$name.sha256"
 if [[ "${SIGN_RELEASE:-0}" == 1 ]]; then
     (cd .. && swift scripts/sign.swift "build/$name.zip")
 fi
+if [[ "${SIGN_RELEASE:-0}" == 1 ]]; then
+    cd ..
+    swiftc -import-objc-header Sources/Metrics.h Sources/{Analysis,Updater,Details,Sampler}.swift build/test.o Tests/UpdateCheck.swift -o build/check-update
+    build/check-update
+fi

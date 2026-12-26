@@ -38,7 +38,7 @@ extension MonitorWindow {
             }
             HStack {
                 Text(t("名称","Name")); Spacer()
-                ForEach(["PID #","CPU","RSS MiB","TCP"],id:\.self) { Text($0).frame(width:78,alignment:.trailing) }
+                ForEach([t("进程","Procs"),"CPU","RSS MiB","TCP"],id:\.self) { Text($0).frame(width:78,alignment:.trailing) }
             }.foregroundColor(.secondary).padding(.horizontal,10)
             ScrollView {
                 LazyVStack(spacing:4) {

@@ -52,15 +52,29 @@ final class Panel: NSView {
     }
 }
 
-final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner,.sound])
+    }
     private var timeline = Timeline()
     private var dashboard: Dashboard?
     private var window: NSWindow?
     private var checkingRelease = false
     private var gates = [AlertGate(),AlertGate(),AlertGate()]
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showWindow()
+        return true
+    }
+    @objc private func reveal(_ notification: Notification) { showWindow() }
     @objc func showWindow() {
-        if let window = window { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps:true); return }
+        if let window = window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps:true)
+            return
+        }
         let model = Dashboard()
         model.fields = enabled
         model.names = fields
@@ -96,6 +110,7 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
     private func permission(_ on: Bool) {
         gates = [AlertGate(),AlertGate(),AlertGate()]
         guard on else { return }
+        UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound]) { ok,error in
             DispatchQueue.main.async {
                 if !ok {
@@ -154,7 +169,12 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
                 self.dashboard?.note = prompt.messageText
                 guard prompt.runModal() == .alertFirstButtonReturn else { return }
                 self.dashboard?.note = t("正在验证更新…","Verifying update…")
-                try await Updater.install(version)
+                do { try await Updater.install(version) }
+                catch {
+                    self.dashboard?.note = error.localizedDescription
+                    NSAlert(error:error).runModal()
+                    return
+                }
                 NSApp.terminate(nil)
             } catch {
                 self.dashboard?.note = error.localizedDescription
@@ -297,6 +317,9 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         return [1,3,5,10].contains(i) ? i : 3
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if defaults.bool(forKey:"alerts") { UNUserNotificationCenter.current().delegate = self }
+        DistributedNotificationCenter.default().addObserver(self, selector:#selector(reveal(_:)),
+            name:Notification.Name("io.github.0x01111.MenuLite.show"),object:nil)
         let menu = NSMenu()
         menu.delegate = self
         let top = NSMenuItem()
@@ -345,6 +368,7 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(wake),name:NSWorkspace.didWakeNotification,object:nil)
         refresh()
         schedule()
+        if CommandLine.arguments.contains("--settings") { showWindow() }
     }
     @objc func activity() {
         NSWorkspace.shared.open(URL(fileURLWithPath:"/System/Applications/Utilities/Activity Monitor.app"))
@@ -455,6 +479,16 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
     }
 }
 
+// Finder can launch copies from different volumes. Keep a single status item.
+if !CommandLine.arguments.contains("--replacing-running-version"),
+   let id = Bundle.main.bundleIdentifier,
+   NSRunningApplication.runningApplications(withBundleIdentifier:id).contains(where: {
+       $0.processIdentifier != getpid() && !$0.isTerminated
+   }) {
+    DistributedNotificationCenter.default().postNotificationName(
+        Notification.Name("io.github.0x01111.MenuLite.show"),object:nil,userInfo:nil,deliverImmediately:true)
+    exit(0)
+}
 let app = NSApplication.shared
 let delegate = MenuLite()
 app.delegate = delegate

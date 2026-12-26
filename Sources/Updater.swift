@@ -73,6 +73,7 @@ enum Updater {
         do {
             let config = NSWorkspace.OpenConfiguration()
             config.createsNewApplicationInstance = true
+            config.arguments = ["--replacing-running-version"]
             _ = try await NSWorkspace.shared.openApplication(at:current,configuration:config)
         } catch {
             _ = renamex_np(candidate.path,current.path,UInt32(RENAME_SWAP))
