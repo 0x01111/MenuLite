@@ -3,7 +3,11 @@ import UserNotifications
 import AppKit
 
 func t(_ zh: String, _ en: String) -> String {
-    Locale.preferredLanguages.first?.hasPrefix("zh") == true ? zh : en
+    switch UserDefaults.standard.string(forKey: "language") {
+    case "zh": return zh
+    case "en": return en
+    default: return Locale.preferredLanguages.first?.hasPrefix("zh") == true ? zh : en
+    }
 }
 
 final class Panel: NSView {
@@ -84,6 +88,14 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
             self.enabled = ids
             self.updateOrder()
             self.renderTitle()
+        }
+        model.applyLanguage = { [weak self] code in
+            guard let self = self else { return }
+            self.defaults.set(code, forKey: "language")
+            self.window?.title = t("MenuLite · 监控与设置","MenuLite · Monitor & Settings")
+            self.dashboard?.names = self.fields
+            self.rebuildMenu()
+            self.panel.needsDisplay = true
         }
         model.notifications = { [weak self] on in self?.permission(on) }
         model.check = { [weak self] in self?.checkUpdate(manual:true) }
@@ -304,7 +316,9 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
     private var timer: Timer?
     private var lastSlow = -Double.infinity
     private var power = "—", storage = "—"
-    private let fields = ["CPU",t("内存","Memory"),t("下载","Download"),t("上传","Upload"),t("CPU 温度","CPU °C"),t("磁盘读取","Disk read"),t("磁盘写入","Disk write")]
+    private var fields: [String] {
+        ["CPU",t("内存","Memory"),t("下载","Download"),t("上传","Upload"),t("CPU 温度","CPU °C"),t("磁盘读取","Disk read"),t("磁盘写入","Disk write")]
+    }
     private var enabled: [Int] {
         get {
             let indices = (defaults.array(forKey:"fields") as? [Int] ?? []).filter { fields.indices.contains($0) }
@@ -320,6 +334,17 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         if defaults.bool(forKey:"alerts") { UNUserNotificationCenter.current().delegate = self }
         DistributedNotificationCenter.default().addObserver(self, selector:#selector(reveal(_:)),
             name:Notification.Name("io.github.0x01111.MenuLite.show"),object:nil)
+        defaults.register(defaults:["warn":true,"font":12,"cpuLimit":90,"tempLimit":90,"lowLimit":15])
+        panel.warn = defaults.bool(forKey:"warn")
+        panel.theme = defaults.integer(forKey:"theme")
+        rebuildMenu()
+        status.button?.font = .monospacedDigitSystemFont(ofSize:12,weight:.medium)
+        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(wake),name:NSWorkspace.didWakeNotification,object:nil)
+        refresh()
+        schedule()
+        if CommandLine.arguments.contains("--settings") { showWindow() }
+    }
+    private func rebuildMenu() {
         let menu = NSMenu()
         menu.delegate = self
         let top = NSMenuItem()
@@ -337,10 +362,7 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
             }
             return child
         }
-        defaults.register(defaults:["warn":true,"font":12,"cpuLimit":90,"tempLimit":90,"lowLimit":15])
         menu.addItem(withTitle:t("监控与设置…","Monitor & Settings…"),action:#selector(showWindow),keyEquivalent:",").target = self
-        panel.warn = defaults.bool(forKey:"warn")
-        panel.theme = defaults.integer(forKey:"theme")
         menu.addItem(withTitle:t("电池与 SSD","Battery & SSD"),action:nil,keyEquivalent:"").submenu = hardware
         let choices = submenu(t("菜单栏显示","Menu bar fields"), fields, #selector(field(_:)))
         for item in choices.items { item.state = enabled.contains(item.tag) ? .on : .off }
@@ -364,11 +386,6 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         menu.addItem(.separator())
         menu.addItem(withTitle:t("退出 MenuLite","Quit MenuLite"),action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         status.menu = menu
-        status.button?.font = .monospacedDigitSystemFont(ofSize:12,weight:.medium)
-        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(wake),name:NSWorkspace.didWakeNotification,object:nil)
-        refresh()
-        schedule()
-        if CommandLine.arguments.contains("--settings") { showWindow() }
     }
     @objc func activity() {
         NSWorkspace.shared.open(URL(fileURLWithPath:"/System/Applications/Utilities/Activity Monitor.app"))

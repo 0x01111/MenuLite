@@ -6,8 +6,10 @@ final class Dashboard: ObservableObject {
     @Published var fields = [Int]()
     @Published var tab = 0
     @Published var note = ""
+    @Published var language = UserDefaults.standard.string(forKey: "language") ?? "auto"
     var names = [String]()
     var apply: ([Int]) -> Void = { _ in }
+    var applyLanguage: (String) -> Void = { _ in }
     var history: () -> [Observation] = { [] }
     var notifications: (Bool) -> Void = { _ in }
     var check: () -> Void = {}
@@ -60,9 +62,16 @@ struct MonitorWindow: View {
                     Text("v1.0.0").font(.caption).foregroundColor(.secondary)
                 }
                 Spacer()
+                Picker("",selection:$model.language) {
+                    Text(t("自动","Auto")).tag("auto")
+                    Text("EN").tag("en")
+                    Text("中文").tag("zh")
+                }.labelsHidden().pickerStyle(.menu).frame(width:76)
+                .help(t("切换语言","Switch language"))
+                .onChange(of:model.language) { model.applyLanguage($0) }
                 Picker("",selection:$model.tab) {
                     ForEach(0..<4,id:\.self) { i in Text(tabs[i]).tag(i) }
-                }.labelsHidden().pickerStyle(.segmented).frame(width:470)
+                }.labelsHidden().pickerStyle(.segmented).frame(width:440)
             }
             Divider()
             switch model.tab {
