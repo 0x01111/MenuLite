@@ -28,6 +28,13 @@ Metrics readMetrics(void) {
         m.wired = (uint64_t)v.wire_count * vm_page_size;
         m.compressed = (uint64_t)v.compressor_page_count * vm_page_size;
     }
+    struct xsw_usage swap;
+    size = sizeof(swap);
+    if (sysctlbyname("vm.swapusage", &swap, &size, NULL, 0) == 0 && size == sizeof(swap)) {
+        m.swapOK = 1;
+        m.swapUsed = swap.xsu_used;
+        m.swapTotal = swap.xsu_total;
+    }
     mach_port_deallocate(mach_task_self(), host);
     return m;
 }

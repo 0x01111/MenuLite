@@ -1,8 +1,8 @@
 #include <stdint.h>
 typedef struct {
-    uint64_t active, wired, compressed, total;
+    uint64_t active, wired, compressed, total, swapUsed, swapTotal;
     uint32_t user, system, idle, nice;
-    int cpuOK, vmOK;
+    int cpuOK, vmOK, swapOK;
 } Metrics;
 Metrics readMetrics(void);
 typedef void (*LinkCallback)(void *, unsigned int, uint64_t, uint64_t);

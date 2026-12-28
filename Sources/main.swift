@@ -13,6 +13,7 @@ func t(_ zh: String, _ en: String) -> String {
 final class Panel: NSView {
     var theme = 0
     var warn = true
+    var swapColor: NSColor?
     var leaders = [(String,Double)]()
     var rows: [(String,String)] = []
     var history: [Double] = []
@@ -33,11 +34,11 @@ final class Panel: NSView {
             NSBezierPath(roundedRect:NSRect(x:x,y:400,width:4,height:max(2,v*0.44)),xRadius:2,yRadius:2).fill()
         }
         for (i,row) in rows.enumerated() {
-            let y = CGFloat(369-i*24)
+            let y = CGFloat(369-i*22)
             text(row.0,16,y,.secondaryLabelColor,.systemFont(ofSize:13))
             let font = NSFont.monospacedDigitSystemFont(ofSize:13,weight:.medium)
             let w = (row.1 as NSString).size(withAttributes:[.font:font]).width
-            text(row.1,272-w,y,.labelColor,font)
+            text(row.1,272-w,y,i == 2 ? (swapColor ?? .labelColor) : .labelColor,font)
         }
         text(t("CPU 前三 · 单核 100%", "Top CPU · 100% per core"),16,101,.secondaryLabelColor,.boldSystemFont(ofSize:11))
         if leaders.isEmpty {
@@ -65,7 +66,7 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
     private var dashboard: Dashboard?
     private var window: NSWindow?
     private var checkingRelease = false
-    private var gates = [AlertGate(),AlertGate(),AlertGate()]
+    private var gates = Array(repeating:AlertGate(),count:4)
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showWindow()
@@ -120,7 +121,7 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
     }
 
     private func permission(_ on: Bool) {
-        gates = [AlertGate(),AlertGate(),AlertGate()]
+        gates = Array(repeating:AlertGate(),count:4)
         guard on else { return }
         UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound]) { ok,error in
@@ -142,8 +143,12 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
             if let error = error { DispatchQueue.main.async { self.dashboard?.note = error.localizedDescription } }
         }
     }
-    private func evaluate(_ temp: Double?, at time: Double) {
+    private func evaluate(_ temp: Double?, swap: SwapAlert, at time: Double) {
         guard defaults.bool(forKey:"alerts") else { return }
+        let active = swap.active(requirePressure:defaults.bool(forKey:"swapPressure"),elevated:Sample.elevatedPressure())
+        if gates[3].fire(active,at:time,duration:30) {
+            notify(3,t("Swap 已用量持续 30 秒达到或超过 ","Swap used for 30 seconds ≥ ")+"\(swap.limit) GiB")
+        }
         let cpuLimit = defaults.integer(forKey:"cpuLimit")
         let tempLimit = defaults.integer(forKey:"tempLimit")
         let lowLimit = defaults.integer(forKey:"lowLimit")
@@ -317,7 +322,7 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
     private var lastSlow = -Double.infinity
     private var power = "—", storage = "—"
     private var fields: [String] {
-        ["CPU",t("内存","Memory"),t("下载","Download"),t("上传","Upload"),t("CPU 温度","CPU °C"),t("磁盘读取","Disk read"),t("磁盘写入","Disk write")]
+        ["CPU",t("内存","Memory"),t("下载","Download"),t("上传","Upload"),t("CPU 温度","CPU °C"),t("磁盘读取","Disk read"),t("磁盘写入","Disk write"),t("交换内存 (Swap)","Swap")]
     }
     private var enabled: [Int] {
         get {
@@ -334,7 +339,7 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         if defaults.bool(forKey:"alerts") { UNUserNotificationCenter.current().delegate = self }
         DistributedNotificationCenter.default().addObserver(self, selector:#selector(reveal(_:)),
             name:Notification.Name("io.github.0x01111.MenuLite.show"),object:nil)
-        defaults.register(defaults:["warn":true,"font":12,"cpuLimit":90,"tempLimit":90,"lowLimit":15])
+        defaults.register(defaults:["warn":true,"font":12,"cpuLimit":90,"tempLimit":90,"lowLimit":15,"swapLimit":4,"swapPressure":true])
         panel.warn = defaults.bool(forKey:"warn")
         panel.theme = defaults.integer(forKey:"theme")
         rebuildMenu()
@@ -424,7 +429,7 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
     private var titles = [String]()
     private func renderTitle() {
         let icons = defaults.bool(forKey:"icons")
-        let keys = ["◉","▤","↓","↑","♨","⇣","⇡"]
+        let keys = ["◉","▤","↓","↑","♨","⇣","⇡","⇄"]
         let values = enabled.map { i -> String in
             if !icons { return titles[i] }
             let value = titles[i].drop(while: { !$0.isNumber && $0 != "—" })
@@ -435,7 +440,12 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         button.setAccessibilityLabel("MenuLite " + title)
         panel.warn = defaults.bool(forKey:"warn")
         panel.needsDisplay = true
-        let color = Palette.color(panel.theme,cpu:cpuLoad,warn:panel.warn)
+        let cpuColor = Palette.color(panel.theme,cpu:cpuLoad,warn:panel.warn)
+        var color = cpuColor
+        if enabled.contains(7), let swapColor = panel.swapColor,
+           !panel.warn || (cpuLoad ?? 0) < 75 || swapColor == .systemRed {
+            color = swapColor
+        }
         let size = CGFloat(min(15,max(10,defaults.integer(forKey:"font"))))
         button.font = .monospacedDigitSystemFont(ofSize:size,weight:.medium)
         if compact || graph || color != nil {
@@ -476,9 +486,13 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         drive = current
         timeline.append(Observation(timestamp:Date().timeIntervalSince1970,
             values:[delta.cpu,sample.memory,delta.down,delta.up,io.0,io.1]))
-        evaluate(thermal?.summary.cpu_max,at:sample.time)
+        let alert = SwapAlert(used:sample.swapGiB,limit:defaults.integer(forKey:"swapLimit"))
+        let colors: [NSColor?] = [nil,.systemYellow,.systemOrange,.systemRed]
+        panel.swapColor = colors[alert.severity]
+        evaluate(thermal?.summary.cpu_max,swap:alert,at:sample.time)
         let read = rate(io.0), write = rate(io.1)
-        titles = ["CPU "+cpu,"RAM "+mem+"G","↓"+down,"↑"+up,temp,"R "+read,"W "+write]
+        let swap = sample.swap
+        titles = ["CPU "+cpu,"RAM "+mem+"G","↓"+down,"↑"+up,temp,"R "+read,"W "+write,"Swap "+swap.compact]
         if let value = delta.cpu {
             panel.history.append(value)
             if panel.history.count > 40 { panel.history.removeFirst() }
@@ -487,6 +501,7 @@ final class MenuLite: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         panel.rows = [
             ("CPU",cpu),
             (t("内存估算","Memory est."),mem + " / " + String(format:"%.0f GiB",Double(sample.metrics.total)/1073741824)),
+            (fields[7],swap.detail),
             (t("下载","Download"),down), (t("上传","Upload"),up),
             (fields[5],read),(fields[6],write),
             (t("可用磁盘","Disk free"),storage), (t("电池","Battery"),power),

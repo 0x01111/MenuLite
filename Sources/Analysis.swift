@@ -52,6 +52,20 @@ func appLoads(_ current: ProcessSample, previous: ProcessSample?) -> [AppLoad] {
     return Array(groups.values)
 }
 
+struct SwapAlert {
+    let used: Double?
+    let limit: Int
+    var severity: Int {
+        guard let value = used, value > 0 else { return 0 }
+        if value >= Double(limit) { return 3 }
+        if value >= 2 { return 2 }
+        return value >= 1 ? 1 : 0
+    }
+    func active(requirePressure: Bool, elevated: @autoclosure () -> Bool) -> Bool {
+        severity == 3 && (!requirePressure || elevated())
+    }
+}
+
 struct AlertGate {
     private var start: Double?
     private var last = -Double.infinity

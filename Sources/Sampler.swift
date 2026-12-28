@@ -19,6 +19,25 @@ struct Sample {
         }
         return result
     }
+    var swapGiB: Double? {
+        metrics.swapOK == 0 ? nil : Double(metrics.swapUsed) / 1073741824
+    }
+    static func elevatedPressure() -> Bool {
+        var level: Int32 = 0
+        var size = MemoryLayout.size(ofValue:level)
+        return sysctlbyname("kern.memorystatus_vm_pressure_level",&level,&size,nil,0) == 0
+            && (level == 2 || level == 4)
+    }
+    var swap: (detail: String, compact: String) {
+        guard metrics.swapOK != 0 else { return ("—", "—") }
+        let used = Double(metrics.swapUsed) / 1048576
+        let total = Double(metrics.swapTotal) / 1048576
+        let detail = total < 1024
+            ? String(format:"%.0f / %.0f MiB",used,total)
+            : String(format:"%.2f / %.2f GiB",used/1024,total/1024)
+        let compact = used < 1024 ? String(format:"%.0fM",used) : String(format:"%.1fG",used/1024)
+        return (detail, compact)
+    }
     var memory: Double? {
         guard metrics.vmOK != 0 else { return nil }
         return Double(metrics.active + metrics.wired + metrics.compressed) / 1073741824

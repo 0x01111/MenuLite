@@ -83,4 +83,27 @@ precondition(!newer("../../2.0.0",than:"1.0.0"))
 let loads = appLoads(ProcessSample.capture(),previous:processes)
 precondition(!loads.isEmpty && loads.contains { $0.cpu != nil })
 print("App groups",loads.count,"TCP",loads.reduce(0) { $0+($1.tcp ?? 0) })
+var swapSample = Sample()
+swapSample.metrics.swapOK = 0
+precondition(swapSample.swap == ("—","—"))
+swapSample.metrics.swapOK = 1
+swapSample.metrics.swapUsed = 0
+swapSample.metrics.swapTotal = 0
+precondition(swapSample.swap == ("0 / 0 MiB","0M"))
+swapSample.metrics.swapUsed = 905 * 1048576
+swapSample.metrics.swapTotal = 2147483648
+precondition(swapSample.swap == ("0.88 / 2.00 GiB","905M"))
 print("Tests passed")
+for (used,level) in [(0.99,0),(1.0,1),(2.0,2),(3.99,2),(4.0,3)] {
+    precondition(SwapAlert(used:used,limit:4).severity == level)
+}
+precondition(SwapAlert(used:nil,limit:4).severity == 0)
+let highSwap = SwapAlert(used:2,limit:2)
+precondition(!highSwap.active(requirePressure:true,elevated:false))
+precondition(highSwap.active(requirePressure:false,elevated:false))
+precondition(highSwap.active(requirePressure:true,elevated:true))
+var swapGate = AlertGate()
+for (time,expected) in [(0,false),(29,false),(30,true),(929,false),(930,true)] {
+    precondition(swapGate.fire(true,at:Double(time),duration:30) == expected)
+}
+print("Swap alert tests passed")

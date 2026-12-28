@@ -50,6 +50,8 @@ struct MonitorWindow: View {
     @AppStorage("updates") var updates = false
     @AppStorage("cpuLimit") var cpu = 90
     @AppStorage("tempLimit") var temp = 90
+    @AppStorage("swapLimit") var swapLimit = 4
+    @AppStorage("swapPressure") var swapPressure = true
     @AppStorage("lowLimit") var low = 15
     var tabs: [String] { [t("历史趋势","History"), t("应用与连接","Apps & TCP"), t("菜单栏","Menu bar"), t("通知与更新","Alerts & updates")] }
 
